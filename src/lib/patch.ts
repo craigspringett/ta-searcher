@@ -4,6 +4,7 @@ import { parseScoreRow, topReasons } from "@/lib/propensity";
 import { STAGE_LABELS, type AnalysisResult, type LatestRaise, type OpenRole, type StageLabel } from "@/lib/analysis";
 import { familyOf } from "@/lib/roleFamily";
 import { sectorFromSic } from "@/lib/sector";
+import { lastActivity, type ActivityEvent, type ActivityOutcome, type LastActivity } from "@/lib/lastActivity";
 
 /** One row of "my patch": a company with the figures the list sorts on. */
 export interface PatchCompany {
@@ -28,6 +29,8 @@ export interface PatchCompany {
   websiteAccess: string | null;
   nextCallback: string | null;
   lastOutcome: { kind: string; at: string } | null;
+  /** The latest real contact with the company (an email, a call, a reply) in words, with the newest few on hover; null when there has been none. */
+  activity: LastActivity | null;
   /** The propensity score, 0 to 100, null until the company is scored. */
   propensity: number | null;
   propensityReason: string | null;
@@ -114,14 +117,19 @@ export function derivePatchFields(ar: PatchAnalysis | null | undefined, fallback
 
 /** Everything the patch page needs, in five reads. */
 export async function loadPatch(): Promise<PatchData> {
-  const [companies, assignments, consultants, outcomes, scores] = await Promise.all([
+  const since = new Date(Date.now() - 120 * 86400000).toISOString();
+  const [companies, assignments, consultants, outcomes, scores, contactOutcomes, engagement] = await Promise.all([
     supabase.from("company_searches").select("id, company_name, url, company_number, updated_at, analysis_result"),
     supabase.from("company_consultants").select("company_search_id, consultant_id"),
     supabase.from("consultants").select("*").order("name"),
     supabase.from("outcomes").select("company_search_id, kind, callback_at, created_at").order("created_at", { ascending: false }),
     supabase.from("company_scores").select("company_search_id, score, breakdown, top_reason, top_code, computed_at"),
+    // The real contact only (no system notes), for the "last activity" line (30 November 2026).
+    supabase.from("outcomes").select("company_search_id, kind, contact_name, note, created_at, external_refs").in("kind", ["emailed", "replied", "spoke_to", "voicemail", "callback", "not_interested", "meeting_booked"]).order("created_at", { ascending: false }).limit(5000),
+    // Opens, clicks and bounces by a person (never a mail scanner).
+    supabase.from("email_events").select("company_search_id, event_type, recipient_email, occurred_at, automatic").in("event_type", ["opened", "clicked", "bounced"]).eq("automatic", false).gte("occurred_at", since).order("occurred_at", { ascending: false }).limit(5000),
   ]);
-  const firstError = [companies, assignments, consultants, outcomes, scores].find((r) => r.error)?.error;
+  const firstError = [companies, assignments, consultants, outcomes, scores, contactOutcomes, engagement].find((r) => r.error)?.error;
   if (firstError) throw new Error(firstError.message);
   const scoreByCompany = new Map((scores.data || []).map((r) => [r.company_search_id, parseScoreRow(r)]));
 
@@ -138,6 +146,11 @@ export async function loadPatch(): Promise<PatchData> {
     outcomeByCompany.set(o.company_search_id, cur);
   }
 
+  const contactByCompany = new Map<string, ActivityOutcome[]>();
+  for (const o of contactOutcomes.data || []) (contactByCompany.get(o.company_search_id) ?? contactByCompany.set(o.company_search_id, []).get(o.company_search_id)!).push({ kind: o.kind, contact_name: o.contact_name, note: o.note, created_at: o.created_at, external_refs: (o.external_refs && typeof o.external_refs === "object" && !Array.isArray(o.external_refs) ? o.external_refs : null) as Record<string, unknown> | null });
+  const eventsByCompany = new Map<string, ActivityEvent[]>();
+  for (const e of engagement.data || []) (eventsByCompany.get(e.company_search_id) ?? eventsByCompany.set(e.company_search_id, []).get(e.company_search_id)!).push({ event_type: e.event_type, recipient_email: e.recipient_email, occurred_at: e.occurred_at, automatic: e.automatic });
+
   const rows: PatchCompany[] = (companies.data || []).map((s) => {
     const ar = (s.analysis_result || null) as PatchAnalysis | null;
     const ids = byConsultant.get(s.id) || [];
@@ -153,6 +166,7 @@ export async function loadPatch(): Promise<PatchData> {
       consultantNames: ids.map((id) => consultantName.get(id) || "").filter(Boolean).sort(),
       nextCallback: o?.next ?? null,
       lastOutcome: o?.last ?? null,
+      activity: lastActivity(contactByCompany.get(s.id) || [], eventsByCompany.get(s.id) || []),
       propensity: scoreByCompany.get(s.id)?.score ?? null,
       propensityReason: scoreByCompany.get(s.id)?.topReason ?? null,
       propensityReasons: topReasons(scoreByCompany.get(s.id)?.breakdown ?? []),

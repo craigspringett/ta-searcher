@@ -184,7 +184,7 @@ export default function MyPatch() {
                       <td className="py-2 pr-3 pl-3">
                         <button type="button" className="text-left font-medium text-foreground hover:underline" onClick={() => navigate(`/companies/${s.id}`)}>{s.name}</button>
                         {companyIsClosed(s.status) ? <span className="ml-2 rounded bg-critical/15 px-1.5 py-0.5 text-[10px] text-critical" title="Companies House lists the company as closed; it is not refreshed, alerted or scored again">{companyStatusLabel(s.status).toLowerCase()}</span> : s.websiteAccess ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground" title="The site challenges every automated reader; the register and the careers feeds still come through">{s.websiteAccess}</span> : s.degraded && <span className="ml-2 rounded bg-warning/15 px-1.5 py-0.5 text-[10px] text-warning">website unreachable</span>}
-                        {s.lastOutcome && <span className="block text-xs text-muted-foreground">{OUTCOME_LABELS[s.lastOutcome.kind] || s.lastOutcome.kind} {formatWhen(s.lastOutcome.at)}</span>}
+                        {s.activity ? <span className="block max-w-80 cursor-default truncate text-xs text-muted-foreground" title={s.activity.details.join("\n")}>{s.activity.line}</span> : s.lastOutcome ? <span className="block text-xs text-muted-foreground">{OUTCOME_LABELS[s.lastOutcome.kind] || s.lastOutcome.kind} {formatWhen(s.lastOutcome.at)}</span> : null}
                       </td>
                       <td className="py-2 pr-3 text-muted-foreground" title={s.stageEvidence || undefined}>{s.stage === "unknown" ? "" : stageLabel(s.stage)}</td>
                       <td className="py-2 pr-3 text-muted-foreground">{s.sector || ""}</td>
