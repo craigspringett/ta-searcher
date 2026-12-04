@@ -24,7 +24,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { identifyCaller } from '../_shared/auth.ts';
 import { enrichContacts, enrichSummary, mailDomain, type EnrichmentEntry } from '../_shared/contacts/enrich.ts';
-import { hunterAccount, hunterAccountLine, hunterConfigured, hunterVerifyEmail } from '../_shared/contacts/hunter.ts';
+import { hunterAccount, hunterAccountLine, hunterConfigured, hunterDomainSearch, hunterVerifyEmail } from '../_shared/contacts/hunter.ts';
 import type { DecisionMaker } from '../_shared/contacts/review.ts';
 import { cors, json } from '../_shared/outreach/caller.ts';
 
@@ -45,6 +45,22 @@ Deno.serve(async (req): Promise<Response> => {
     }
     const companySearchId = typeof b.companySearchId === 'string' ? b.companySearchId : '';
     if (!/^[0-9a-f-]{36}$/i.test(companySearchId)) return json({ error: 'companySearchId is required' }, 400);
+    // POST { action: 'domain', companySearchId }: Hunter's domain search again for this company's website, kept
+    // on contactsRun.hunter (people and every dropped person, with their positions), and answered whole. It reads
+    // nothing else and changes no contact (6 December 2026: "founders and managers at every company").
+    if (b.action === 'domain') {
+      const { data: d, error: dErr } = await supabase.from('company_searches').select('id, url, analysis_result').eq('id', companySearchId).maybeSingle();
+      if (dErr || !d) return json({ error: dErr?.message || 'No such company' }, dErr ? 500 : 404);
+      const host = mailDomain(d.url as string | null);
+      if (!host) return json({ error: 'This company has no website address to search.' }, 400);
+      const result = await hunterDomainSearch(host);
+      if (result.ok) {
+        const ar = (d.analysis_result && typeof d.analysis_result === 'object' ? d.analysis_result : {}) as Record<string, any>;
+        await supabase.from('company_searches').update({ analysis_result: { ...ar, contactsRun: { ...(ar.contactsRun || {}), hunter: result } } }).eq('id', d.id);
+      }
+      return json({ ok: result.ok, host, error: result.error, listed: result.listed, people: result.people, dropped: result.dropped, generic: result.generic });
+    }
+
     const { data: row, error } = await supabase.from('company_searches').select('id, url, company_name, analysis_result').eq('id', companySearchId).maybeSingle();
     if (error) return json({ error: error.message }, 500);
     if (!row) return json({ error: 'No such company' }, 404);
