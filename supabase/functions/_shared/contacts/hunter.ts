@@ -120,7 +120,7 @@ export function parseHunterDomainSearch(json: any, options: HunterParseOptions =
     const last = str(it?.last_name);
     const position = str(it?.position) ?? str(it?.position_raw);
     const name = first && last ? `${first} ${last}` : first ?? last;
-    const drop = (why: string) => { if (dropped.length < 10) dropped.push({ email, name, position, confidence: Number.isFinite(confidence) ? Math.round(confidence) : null, why }); };
+    const drop = (why: string) => { if (dropped.length < 25) dropped.push({ email, name, position, confidence: Number.isFinite(confidence) ? Math.round(confidence) : null, why }); };
     if (!Number.isFinite(confidence) || confidence < HUNTER_MIN_CONFIDENCE) { drop(`confidence under ${HUNTER_MIN_CONFIDENCE}`); continue; }
     if (!first || !last) { drop('no full name'); continue; }
     const fullName = `${first} ${last}`;
