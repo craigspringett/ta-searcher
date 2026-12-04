@@ -104,9 +104,18 @@ export function emailStageAt(plan: CampaignStage[], emailIndex: number): Campaig
   return plan.filter((p) => p.kind === 'email')[emailIndex];
 }
 
-/** A campaign email nobody has read and approved is never sent by itself. An email outside a campaign is not held here. */
-export function campaignHoldsEmail(campaignId: string | null | undefined, approvedAt: string | null | undefined): boolean {
-  return !!campaignId && !approvedAt;
+/**
+ * A campaign email nobody has read and approved is never sent by itself, and neither is one while an earlier
+ * email of the same run is still waiting to go (the first email held for approval, or held by a send check): the
+ * second email must not reach someone who never had the first. An email outside a campaign is not held here.
+ */
+export function campaignHoldsEmail(campaignId: string | null | undefined, approvedAt: string | null | undefined, earlierEmailStillOpen = false): boolean {
+  return !!campaignId && (!approvedAt || earlierEmailStillOpen);
+}
+
+/** Is an earlier email step of this run still open (not yet sent, skipped, done or stopped)? */
+export function earlierEmailOpen(steps: Array<{ kind: string; step_no: number; status: string }>, stepNo: number): boolean {
+  return steps.some((s) => s.kind === 'email' && s.step_no < stepNo && ['scheduled', 'due', 'approved'].includes(s.status));
 }
 
 /**
