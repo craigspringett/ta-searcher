@@ -60,3 +60,15 @@ Deno.test('an unapproved campaign email is held, an approved one goes even if fl
   assertEquals(emailIsClean(['x'], '2026-11-18T10:00:00Z', null), true);
   assertEquals(emailIsClean([], null, null), true);
 });
+
+import { earlierEmailOpen } from './campaign.ts';
+Deno.test('a later campaign email waits while an earlier email of the run is still open', () => {
+  const steps = [{ kind: 'email', step_no: 1, status: 'due' }, { kind: 'call', step_no: 2, status: 'scheduled' }, { kind: 'email', step_no: 3, status: 'due' }];
+  assertEquals(earlierEmailOpen(steps, 3), true);
+  assertEquals(earlierEmailOpen(steps, 1), false);
+  assertEquals(earlierEmailOpen([{ kind: 'email', step_no: 1, status: 'sent' }, { kind: 'email', step_no: 3, status: 'due' }], 3), false);
+  assertEquals(earlierEmailOpen([{ kind: 'email', step_no: 1, status: 'skipped' }, { kind: 'email', step_no: 3, status: 'due' }], 3), false);
+  assertEquals(campaignHoldsEmail('c1', '2026-12-08T10:00:00Z', true), true);
+  assertEquals(campaignHoldsEmail('c1', '2026-12-08T10:00:00Z', false), false);
+  assertEquals(campaignHoldsEmail(null, null, true), false);
+});
